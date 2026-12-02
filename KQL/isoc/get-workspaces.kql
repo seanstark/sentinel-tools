@@ -1,0 +1,50 @@
+Resources
+| where type =~ "microsoft.operationsmanagement/solutions"
+| where plan.product =~ "OMSGallery/SecurityInsights"
+| project
+    WorkspaceId = tolower(tostring(properties.workspaceResourceId)),
+    SolutionSKU = tostring(properties.sku.name),
+    SolutionCommitmentGB = toint(properties.sku.capacityReservationLevel)
+| join kind=inner (
+    Resources
+    | where type =~ "microsoft.operationalinsights/workspaces"
+    | project
+        WorkspaceId = tolower(id),
+        Workspace = name,
+        Region = location,
+        subscriptionId,
+        resourceGroup,
+        WorkspaceSKU = tostring(properties.sku.name),
+        WorkspaceCommitmentGB = toint(properties.sku.capacityReservationLevel)
+) on WorkspaceId
+| extend IsSimplified = SolutionSKU =~ "Unified"
+| extend
+    PricingModel = iff(IsSimplified, "Simplified", "Classic / unspecified"),
+    EffectiveSKU = iff(IsSimplified, WorkspaceSKU, SolutionSKU),
+    EffectiveCommitmentGB = iff(
+        IsSimplified, WorkspaceCommitmentGB, SolutionCommitmentGB
+    )
+| extend
+    SentinelTier = case(
+        EffectiveSKU =~ "CapacityReservation" and EffectiveCommitmentGB > 0,
+            strcat(EffectiveCommitmentGB, " GB/day commitment"),
+        EffectiveSKU in~ ("PerGB", "PerGB2018"), "Pay-as-you-go",
+        isempty(EffectiveSKU), "Unknown",
+        EffectiveSKU
+    ),
+    LogAnalyticsTier = case(
+        IsSimplified, "",
+        WorkspaceSKU =~ "CapacityReservation" and WorkspaceCommitmentGB > 0,
+            strcat(WorkspaceCommitmentGB, " GB/day commitment"),
+        WorkspaceSKU =~ "PerGB2018", "Pay-as-you-go",
+        isempty(WorkspaceSKU), "Unknown",
+        WorkspaceSKU
+    )
+| project
+    Workspace,
+    Region,
+    subscriptionId,
+    PricingModel,
+    SentinelTier,
+    LogAnalyticsTier
+| order by Workspace asc
