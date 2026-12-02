@@ -1,1 +1,30 @@
-
+let E5EligibleTables = dynamic([
+    "SigninLogs", "AuditLogs", "AADNonInteractiveUserSignInLogs",
+    "AADServicePrincipalSignInLogs", "AADManagedIdentitySignInLogs",
+    "AADProvisioningLogs", "ADFSSignInLogs",
+    "McasShadowItReporting", "InformationProtectionLogs_CL",
+    "DeviceEvents", "DeviceFileEvents", "DeviceImageLoadEvents",
+    "DeviceInfo", "DeviceLogonEvents", "DeviceNetworkEvents",
+    "DeviceNetworkInfo", "DeviceProcessEvents", "DeviceRegistryEvents",
+    "DeviceFileCertificateInfo", "DynamicEventCollection",
+    "CloudAppEvents", "EmailAttachmentInfo", "EmailEvents",
+    "EmailPostDeliveryEvents", "EmailUrlInfo", "IdentityLogonEvents",
+    "IdentityQueryEvents", "IdentityDirectoryEvents", "AlertEvidence"
+]);
+Usage
+| where TimeGenerated >= startofday(ago(30d))
+    and TimeGenerated < startofday(now())
+| extend WorkspaceId = tolower(ResourceUri)
+| summarize
+    TotalIngestedGB = sum(Quantity) / 1000.0,
+    BillableIngestedGB = sumif(Quantity, IsBillable == true) / 1000.0,
+    E5GrantEligibleGB = sumif(
+        Quantity,
+        IsBillable == true and DataType in~ (E5EligibleTables)
+    ) / 1000.0
+    by WorkspaceId
+| project
+    Workspace = extract(@"(?i)/workspaces/([^/]+)", 1, WorkspaceId),
+    TotalIngestedGB = round(TotalIngestedGB, 2),
+    BillableIngestedGB = round(BillableIngestedGB, 2),
+    E5GrantEligibleGB = round(E5GrantEligibleGB, 2)
